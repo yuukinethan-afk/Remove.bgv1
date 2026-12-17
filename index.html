@@ -34,8 +34,6 @@
     background:var(--accent);color:var(--accent-ink);text-decoration:none;text-align:center}
   button:disabled{opacity:.45;cursor:not-allowed}
   button:focus-visible,select:focus-visible,.drop:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-  .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:12px}
-  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
   #status{margin:10px 0 0;font-size:13.5px;color:var(--mute);min-height:1.5em}
   #status.err{color:var(--err)} #status.ok{color:var(--ok)}
   .stage{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -45,13 +43,12 @@
     background:repeating-conic-gradient(var(--chk-a) 0% 25%, var(--chk-b) 0% 50%) 0 0/18px 18px}
   .frame img,.frame canvas{max-width:100%;max-height:70vh;display:block}
   .note{font-size:12.5px;color:var(--mute);margin:8px 0 0}
-  [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>Hapus Background Anime &amp; Ilustrasi</h1>
-  <p class="sub">Diproses langsung di browser lu. Gambar nggak diunggah ke server mana pun.</p>
+  <p class="sub">Upload gambar, background-nya dihapus, lalu unduh PNG transparan.</p>
 
   <div class="panel">
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Pilih gambar">
@@ -62,7 +59,7 @@
     <div class="controls">
       <label>Mode
         <select id="mode">
-          <option value="combo">Gabungan anime + umum (paling utuh, lebih lama)</option>
+          <option value="combo">Gabungan anime + umum (paling utuh)</option>
           <option value="anime">Anime saja (lebih cepat)</option>
           <option value="general">Umum saja</option>
         </select>
@@ -81,9 +78,8 @@
       <button id="go" disabled>Hapus background</button>
       <a id="dl" class="btn" hidden>Unduh PNG</a>
     </div>
-    <div class="bar" aria-hidden="true"><i id="prog"></i></div>
     <p id="status" role="status">Pilih gambar dulu.</p>
-    <p class="note">Pertama kali dipakai, browser mengunduh model (±176 MB untuk mode anime, ±355 MB untuk gabungan) lalu menyimpannya. Disarankan pakai Wi-Fi. Pemrosesan butuh waktu dan memori, jadi di HP lama pakai mode &ldquo;Anime saja&rdquo;.</p>
+    <p class="note">Permintaan pertama setelah lama sepi bisa makan waktu sekitar semenit karena server menyiapkan model. Setelahnya lebih cepat.</p>
   </div>
 
   <div class="stage">
@@ -92,20 +88,11 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
 <script>
-const BASE = "https://huggingface.co/Ningenomega/Remove.bg/resolve/main/";
-const MODELS = {
-  anime:   { url: BASE + "isnet-anime.onnx",       size: 176069933, label: "model anime" },
-  general: { url: BASE + "isnet-general-use.onnx", size: 178648008, label: "model umum" }
-};
+const API = "/api/remove";
 const MAXSIDE = 2048, S = 1024;
-
-ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-
 const $ = id => document.getElementById(id);
 const status = (t, c = "") => { $("status").textContent = t; $("status").className = c; };
-const prog = p => { $("prog").style.width = Math.max(0, Math.min(1, p)) * 100 + "%"; };
 
 let srcImg = null, srcName = "hasil";
 
@@ -120,134 +107,63 @@ file.onchange = () => file.files[0] && loadImage(file.files[0]);
 
 function loadImage(f){
   if (!f.type.startsWith("image/")) { status("File itu bukan gambar.", "err"); return; }
-  const url = URL.createObjectURL(f);
-  const img = new Image();
+  const url = URL.createObjectURL(f), img = new Image();
   img.onload = () => {
     srcImg = img; srcName = f.name.replace(/\.[^.]+$/, "");
     $("orig").src = url; $("dropTitle").textContent = f.name;
     $("go").disabled = false; $("dl").hidden = true;
     const c = $("res"); c.width = c.height = 1;
-    status("Siap. Tekan Hapus background."); prog(0);
+    status("Siap. Tekan Hapus background.");
   };
   img.onerror = () => status("Gambar nggak bisa dibuka.", "err");
   img.src = url;
 }
-
 $("bgPrev").onchange = e => { $("resFrame").style.background = e.target.value || ""; };
 
-// ---------- unduh model (dengan cache) ----------
-async function getModel(key, onProgress){
-  const m = MODELS[key];
-  let cache = null;
-  try { cache = await caches.open("bg-remover-models-v1"); } catch {}
-  if (cache) {
-    const hit = await cache.match(m.url);
-    if (hit) { onProgress(1); return await hit.arrayBuffer(); }
-  }
-  const res = await fetch(m.url, { mode: "cors" });
-  if (!res.ok) throw new Error("Gagal mengunduh " + m.label + " (HTTP " + res.status + ").");
-  const total = +res.headers.get("content-length") || m.size;
-  const reader = res.body.getReader(), chunks = []; let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value); got += value.length; onProgress(got / total);
-  }
-  const blob = new Blob(chunks);
-  if (cache) { try { await cache.put(m.url, new Response(blob)); } catch {} }
-  return await blob.arrayBuffer();
-}
-
-// ---------- inferensi satu model ----------
-function makeTensor(canvas1024){
-  const d = canvas1024.getContext("2d").getImageData(0, 0, S, S).data;
-  let mx = 1e-6; for (let i = 0; i < d.length; i += 4) { mx = Math.max(mx, d[i], d[i+1], d[i+2]); }
-  const mean = [0.485, 0.456, 0.406], n = S * S, f = new Float32Array(3 * n);
-  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-    f[p]         = d[i]   / mx - mean[0];
-    f[p + n]     = d[i+1] / mx - mean[1];
-    f[p + 2 * n] = d[i+2] / mx - mean[2];
-  }
-  return new ort.Tensor("float32", f, [1, 3, S, S]);
-}
-
-async function runModel(key, tensor, label, base, span){
-  status("Mengunduh " + MODELS[key].label + "...");
-  const buf = await getModel(key, p => prog(base + p * span * 0.5));
-  status("Menjalankan " + MODELS[key].label + " (bisa memakan waktu)...");
-  await new Promise(r => setTimeout(r, 30));
-  const sess = await ort.InferenceSession.create(buf, { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
-  const out = await sess.run({ [sess.inputNames[0]]: tensor });
-  const raw = out[sess.outputNames[0]].data;
-  let mi = Infinity, ma = -Infinity;
-  for (let i = 0; i < raw.length; i++) { const v = raw[i]; if (v < mi) mi = v; if (v > ma) ma = v; }
-  const mask = new Float32Array(raw.length), rg = (ma - mi) || 1;
-  for (let i = 0; i < raw.length; i++) mask[i] = (raw[i] - mi) / rg;
-  try { await sess.release(); } catch {}
-  prog(base + span);
-  return mask;
-}
-
-function maskAtSize(mask, W, H){
-  const c = document.createElement("canvas"); c.width = c.height = S;
-  const x = c.getContext("2d"), id = x.createImageData(S, S);
-  for (let i = 0, j = 0; i < mask.length; i++, j += 4) { id.data[j+3] = Math.round(mask[i] * 255); }
-  x.putImageData(id, 0, 0);
-  const o = document.createElement("canvas"); o.width = W; o.height = H;
-  const ox = o.getContext("2d"); ox.imageSmoothingQuality = "high"; ox.drawImage(c, 0, 0, W, H);
-  const d = ox.getImageData(0, 0, W, H).data, a = new Float32Array(W * H);
-  for (let i = 0; i < a.length; i++) a[i] = d[i*4+3] / 255;
-  return a;
-}
-
-// ---------- jalankan ----------
+// ---------- proses ----------
 $("go").onclick = async () => {
   if (!srcImg) return;
-  $("go").disabled = true; $("dl").hidden = true; prog(0);
+  $("go").disabled = true; $("dl").hidden = true;
+  const t0 = performance.now();
+  const tick = setInterval(() => status("Memproses di server... " + Math.round((performance.now() - t0) / 1000) + " dtk"), 500);
   try {
     let W = srcImg.naturalWidth, H = srcImg.naturalHeight;
     const k = Math.min(1, MAXSIDE / Math.max(W, H)); W = Math.round(W * k); H = Math.round(H * k);
 
-    const full = document.createElement("canvas"); full.width = W; full.height = H;
-    full.getContext("2d").drawImage(srcImg, 0, 0, W, H);
-
+    // kecilkan ke 1024x1024 sebelum dikirim (batas Vercel 4,5 MB per permintaan)
     const small = document.createElement("canvas"); small.width = small.height = S;
-    const sx = small.getContext("2d"); sx.imageSmoothingQuality = "high";
-    sx.drawImage(srcImg, 0, 0, S, S);
-    const tensor = makeTensor(small);
+    const sx = small.getContext("2d"); sx.imageSmoothingQuality = "high"; sx.drawImage(srcImg, 0, 0, S, S);
+    const blob = await new Promise(r => small.toBlob(r, "image/jpeg", 0.92));
 
     const mode = $("mode").value;
-    const keys = mode === "combo" ? ["anime", "general"] : [mode];
-    const span = 0.9 / keys.length;
-    const alphas = [];
-    for (let i = 0; i < keys.length; i++) {
-      const m = await runModel(keys[i], tensor, keys[i], i * span, span);
-      alphas.push(maskAtSize(m, W, H));
-    }
+    const res = await fetch(API + "?mode=" + mode, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+    if (!res.ok) throw new Error((await res.text()) || ("HTTP " + res.status));
+    const maskBmp = await createImageBitmap(await res.blob());
 
-    status("Menggabungkan hasil...");
-    const fx = full.getContext("2d"), img = fx.getImageData(0, 0, W, H), px = img.data;
+    // mask kembali kecil -> dibesarkan ke ukuran gambar asli
+    const mc = document.createElement("canvas"); mc.width = W; mc.height = H;
+    const mx = mc.getContext("2d", { willReadFrequently: true });
+    mx.imageSmoothingQuality = "high"; mx.drawImage(maskBmp, 0, 0, W, H);
+    const m = mx.getImageData(0, 0, W, H).data;
+
+    const out = $("res"); out.width = W; out.height = H;
+    const ox = out.getContext("2d", { willReadFrequently: true });
+    ox.drawImage(srcImg, 0, 0, W, H);
+    const img = ox.getImageData(0, 0, W, H), px = img.data;
     for (let i = 0; i < W * H; i++) {
-      let m = alphas[0][i];
-      if (alphas[1]) m = Math.max(m, alphas[1][i]);
-      if (keys.length > 1) m = Math.pow(Math.min(1, Math.max(0, (m - 0.08) / 0.5)), 0.7);
-      px[i*4+3] = Math.round(m * 255);
+      let a = m[i * 4] / 255;
+      if (mode === "combo") a = Math.pow(Math.min(1, Math.max(0, (a - 0.08) / 0.5)), 0.7);
+      px[i * 4 + 3] = Math.round(a * 255);
     }
-    fx.putImageData(img, 0, 0);
-
-    const res = $("res"); res.width = W; res.height = H;
-    res.getContext("2d").drawImage(full, 0, 0);
-    res.toBlob(b => {
+    ox.putImageData(img, 0, 0);
+    out.toBlob(b => {
       const a = $("dl"); a.href = URL.createObjectURL(b); a.download = srcName + "-transparan.png"; a.hidden = false;
     }, "image/png");
-    prog(1); status("Selesai. Tekan Unduh PNG.", "ok");
+    status("Selesai dalam " + Math.round((performance.now() - t0) / 1000) + " detik. Tekan Unduh PNG.", "ok");
   } catch (e) {
     console.error(e);
-    const msg = String(e && e.message || e);
-    status(/fetch|network|cors/i.test(msg)
-      ? "Gagal mengunduh model. Cek koneksi dan pastikan repo Hugging Face berstatus Public."
-      : "Gagal memproses: " + msg + " (kalau HP kehabisan memori, coba mode Anime saja atau pakai laptop).", "err");
-  } finally { $("go").disabled = false; }
+    status("Gagal: " + (e.message || e), "err");
+  } finally { clearInterval(tick); $("go").disabled = false; }
 };
 </script>
 </body>
