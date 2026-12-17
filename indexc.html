@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hapus Background Anime &amp; Ilustrasi</title>
+<style>
+  :root{
+    --bg:#ece9f5; --panel:#ffffff; --ink:#1c1830; --mute:#675f85; --line:#d8d3ea;
+    --accent:#6a3df0; --accent-ink:#ffffff; --ok:#17855a; --err:#c23a3a;
+    --chk-a:#ffffff; --chk-b:#dcd8ea;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#17122b; --panel:#221b3d; --ink:#efeaff; --mute:#a69fc6; --line:#362d5c;
+      --accent:#9a7dff; --accent-ink:#150f2b; --chk-a:#2c2450; --chk-b:#241d44; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+  .wrap{max-width:980px;margin:0 auto}
+  h1{font-size:22px;margin:4px 0 2px;letter-spacing:-.01em}
+  .sub{color:var(--mute);margin:0 0 16px;max-width:62ch}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+  .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:12px}
+  label{display:grid;gap:6px;font-weight:600;font-size:14px}
+  select{padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit}
+  .drop{display:grid;place-items:center;text-align:center;padding:30px 14px;border:2px dashed var(--line);border-radius:12px;
+    color:var(--mute);cursor:pointer;margin-bottom:12px}
+  .drop:hover,.drop.over{border-color:var(--accent);color:var(--ink)}
+  .drop strong{display:block;color:var(--ink);font-size:16px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  button,.btn{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 16px;cursor:pointer;
+    background:var(--accent);color:var(--accent-ink);text-decoration:none;text-align:center}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible,select:focus-visible,.drop:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  #status{margin:10px 0 0;font-size:13.5px;color:var(--mute);min-height:1.5em}
+  #status.err{color:var(--err)} #status.ok{color:var(--ok)}
+  .stage{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:640px){.stage{grid-template-columns:1fr}}
+  figure{margin:0} figcaption{font-size:13px;color:var(--mute);margin-bottom:6px}
+  .frame{border:1px solid var(--line);border-radius:8px;overflow:hidden;min-height:140px;display:grid;place-items:center;
+    background:repeating-conic-gradient(var(--chk-a) 0% 25%, var(--chk-b) 0% 50%) 0 0/18px 18px}
+  .frame img,.frame canvas{max-width:100%;max-height:70vh;display:block}
+  .note{font-size:12.5px;color:var(--mute);margin:8px 0 0}
+  .crop{position:relative;line-height:0;max-width:100%}
+  .crop.on{touch-action:none;cursor:crosshair;outline:2px solid var(--accent)}
+  #sel{position:absolute;border:2px dashed var(--accent);background:rgba(106,61,240,.18);display:none;pointer-events:none}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Hapus Background Anime &amp; Ilustrasi</h1>
+  <p class="sub">Upload gambar, background-nya dihapus, lalu unduh PNG transparan.</p>
+
+  <div class="panel">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Pilih gambar">
+      <div><strong id="dropTitle">Pilih atau seret gambar ke sini</strong>PNG, JPG, WebP</div>
+    </div>
+    <input id="file" type="file" accept="image/*" hidden>
+
+    <div class="controls">
+      <label>Mode
+        <select id="mode">
+          <option value="combo">Gabungan anime + umum (paling utuh)</option>
+          <option value="anime">Anime saja (lebih cepat)</option>
+          <option value="general">Umum saja</option>
+        </select>
+      </label>
+      <label>Latar pratinjau
+        <select id="bgPrev">
+          <option value="">Kotak-kotak (transparan)</option>
+          <option value="#00b140">Hijau</option>
+          <option value="#ffffff">Putih</option>
+          <option value="#101018">Gelap</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="row">
+      <button id="go" disabled>Hapus background</button>
+      <button id="pick" class="ghost" disabled>Pilih area karakter</button>
+      <button id="reset" class="ghost" hidden>Reset area</button>
+      <a id="dl" class="btn" hidden>Unduh PNG</a>
+    </div>
+    <p id="status" role="status">Pilih gambar dulu.</p>
+    <p class="note">Tips: kalau karakternya kecil di dalam gambar (misalnya screenshot), tekan <b>Pilih area karakter</b> lalu seret kotak di sekeliling karakter. Hasilnya jauh lebih bagus.</p>
+    <p class="note">Permintaan pertama setelah lama sepi bisa makan waktu sekitar semenit karena server menyiapkan model. Setelahnya lebih cepat.</p>
+  </div>
+
+  <div class="stage">
+    <figure><figcaption>Asli</figcaption><div class="frame"><div class="crop" id="crop"><img id="orig" alt=""><div id="sel"></div></div></div></figure>
+    <figure><figcaption>Hasil</figcaption><div class="frame" id="resFrame"><canvas id="res" width="1" height="1"></canvas></div></figure>
+  </div>
+</div>
+
+<script>
+const API = "/api/remove";
+const MAXSIDE = 2048, S = 1024;
+const $ = id => document.getElementById(id);
+const status = (t, c = "") => { $("status").textContent = t; $("status").className = c; };
+
+let srcImg = null, srcName = "hasil";
+let rect = null;            // area terpilih dalam piksel gambar asli {x,y,w,h}
+let picking = false, startPt = null;
+
+// ---------- pilih gambar ----------
+const drop = $("drop"), file = $("file");
+drop.onclick = () => file.click();
+drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); file.click(); } };
+["dragover","dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => e.dataTransfer.files[0] && loadImage(e.dataTransfer.files[0]));
+file.onchange = () => file.files[0] && loadImage(file.files[0]);
+
+function loadImage(f){
+  if (!f.type.startsWith("image/")) { status("File itu bukan gambar.", "err"); return; }
+  const url = URL.createObjectURL(f), img = new Image();
+  img.onload = () => {
+    srcImg = img; srcName = f.name.replace(/\.[^.]+$/, "");
+    $("orig").src = url; $("dropTitle").textContent = f.name;
+    $("go").disabled = false; $("pick").disabled = false; $("dl").hidden = true;
+    clearRect();
+    const c = $("res"); c.width = c.height = 1;
+    status("Siap. Tekan Hapus background.");
+  };
+  img.onerror = () => status("Gambar nggak bisa dibuka.", "err");
+  img.src = url;
+}
+// ---------- pilih area ----------
+const cropEl = $("crop"), selEl = $("sel"), origEl = $("orig");
+function clearRect(){ rect = null; selEl.style.display = "none"; $("reset").hidden = true; setPicking(false); }
+function setPicking(v){
+  picking = v; cropEl.classList.toggle("on", v);
+  $("pick").textContent = v ? "Seret di gambar asli..." : "Pilih area karakter";
+}
+function pt(e){
+  const b = origEl.getBoundingClientRect();
+  return { x: Math.min(b.width, Math.max(0, e.clientX - b.left)), y: Math.min(b.height, Math.max(0, e.clientY - b.top)) };
+}
+function drawSel(a, b){
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(a.x - b.x), h = Math.abs(a.y - b.y);
+  Object.assign(selEl.style, { display: "block", left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+  return { x, y, w, h };
+}
+$("pick").onclick = () => setPicking(!picking);
+$("reset").onclick = clearRect;
+cropEl.addEventListener("pointerdown", e => {
+  if (!picking || !srcImg) return;
+  e.preventDefault(); cropEl.setPointerCapture(e.pointerId);
+  startPt = pt(e); drawSel(startPt, startPt);
+});
+cropEl.addEventListener("pointermove", e => { if (picking && startPt) drawSel(startPt, pt(e)); });
+cropEl.addEventListener("pointerup", e => {
+  if (!picking || !startPt) return;
+  const r = drawSel(startPt, pt(e)); startPt = null;
+  if (r.w < 30 || r.h < 30) { clearRect(); return; }
+  const k = srcImg.naturalWidth / origEl.getBoundingClientRect().width;
+  rect = { x: Math.round(r.x * k), y: Math.round(r.y * k), w: Math.round(r.w * k), h: Math.round(r.h * k) };
+  setPicking(false); $("reset").hidden = false;
+  status("Area dipilih (" + rect.w + "×" + rect.h + "). Tekan Hapus background.");
+});
+
+$("bgPrev").onchange = e => { $("resFrame").style.background = e.target.value || ""; };
+
+// ---------- proses ----------
+$("go").onclick = async () => {
+  if (!srcImg) return;
+  $("go").disabled = true; $("dl").hidden = true;
+  const t0 = performance.now();
+  const tick = setInterval(() => status("Memproses di server... " + Math.round((performance.now() - t0) / 1000) + " dtk"), 500);
+  try {
+    const r = rect || { x: 0, y: 0, w: srcImg.naturalWidth, h: srcImg.naturalHeight };
+    let W = r.w, H = r.h;
+    const k = Math.min(1, MAXSIDE / Math.max(W, H)); W = Math.round(W * k); H = Math.round(H * k);
+
+    // kecilkan ke 1024x1024 sebelum dikirim (batas Vercel 4,5 MB per permintaan)
+    const small = document.createElement("canvas"); small.width = small.height = S;
+    const sx = small.getContext("2d"); sx.imageSmoothingQuality = "high"; sx.drawImage(srcImg, r.x, r.y, r.w, r.h, 0, 0, S, S);
+    const blob = await new Promise(r => small.toBlob(r, "image/jpeg", 0.92));
+
+    const mode = $("mode").value;
+    const res = await fetch(API + "?mode=" + mode, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+    if (!res.ok) throw new Error((await res.text()) || ("HTTP " + res.status));
+    const maskBmp = await createImageBitmap(await res.blob());
+
+    // mask kembali kecil -> dibesarkan ke ukuran gambar asli
+    const mc = document.createElement("canvas"); mc.width = W; mc.height = H;
+    const mx = mc.getContext("2d", { willReadFrequently: true });
+    mx.imageSmoothingQuality = "high"; mx.drawImage(maskBmp, 0, 0, W, H);
+    const m = mx.getImageData(0, 0, W, H).data;
+
+    const out = $("res"); out.width = W; out.height = H;
+    const ox = out.getContext("2d", { willReadFrequently: true });
+    ox.drawImage(srcImg, r.x, r.y, r.w, r.h, 0, 0, W, H);
+    const img = ox.getImageData(0, 0, W, H), px = img.data;
+    for (let i = 0; i < W * H; i++) {
+      let a = m[i * 4] / 255;
+      if (mode === "combo") a = Math.pow(Math.min(1, Math.max(0, (a - 0.08) / 0.5)), 0.7);
+      px[i * 4 + 3] = Math.round(a * 255);
+    }
+    ox.putImageData(img, 0, 0);
+    out.toBlob(b => {
+      const a = $("dl"); a.href = URL.createObjectURL(b); a.download = srcName + "-transparan.png"; a.hidden = false;
+    }, "image/png");
+    status("Selesai dalam " + Math.round((performance.now() - t0) / 1000) + " detik. Tekan Unduh PNG.", "ok");
+  } catch (e) {
+    console.error(e);
+    status("Gagal: " + (e.message || e), "err");
+  } finally { clearInterval(tick); $("go").disabled = false; }
+};
+</script>
+</body>
+</html>
